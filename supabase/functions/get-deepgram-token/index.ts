@@ -1,13 +1,13 @@
+// in supabase/functions/get-deepgram-token/index.ts
+
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
-// Define CORS headers for security
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*", // Or your specific domain for production
+  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey",
 };
 
 serve(async (req) => {
-  // This is a preflight request. We need to handle it.
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -18,16 +18,21 @@ serve(async (req) => {
       throw new Error("Deepgram API Key is not set in secrets.");
     }
 
-    const response = await fetch("https://api.deepgram.com/v1/keys", {
+    // ******************************************************
+    // ******************* FIX: CORRECT URL *****************
+    // ******************************************************
+    const response = await fetch("https://api.deepgram.com/v1/auth/grant", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Token ${deepgramApiKey}`,
       },
+      // ******************************************************
+      // *********** FIX: CORRECT REQUEST BODY ****************
+      // ******************************************************
+      // This endpoint uses 'ttl_seconds' and grants 'usage:write' by default.
       body: JSON.stringify({
-        comment: `Temporary key for session ${Date.now()}`,
-        scopes: ["usage:write"], // This scope is needed for live transcription
-        timeToLiveInSeconds: 600, // Token will be valid for 10 minutes
+        ttl_seconds: 600, // 10 minutes
       }),
     });
 
@@ -36,16 +41,18 @@ serve(async (req) => {
       throw new Error(`Deepgram API error: ${response.status} - ${errorBody}`);
     }
 
+    // ******************************************************
+    // *********** FIX: CORRECT RESPONSE HANDLING ***********
+    // ******************************************************
+    // The response data is already in the format { "access_token": "...", "expires_in": ... }
     const data = await response.json();
 
-    // The Deepgram SDK needs the key to be named 'access_token'
-    const result = { access_token: data.key };
-
-    return new Response(JSON.stringify(result), {
+    return new Response(JSON.stringify(data), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: 200,
     });
   } catch (error) {
+    console.error("Error creating Deepgram token:", error.message);
     return new Response(JSON.stringify({ error: error.message }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: 400,
